@@ -214,6 +214,7 @@ export default function InstructionalDetail() {
   }
 
   const it = item.data;
+  const currentSection = currentVideo ? partSection(currentVideo.filePath, it.folderPath) : null;
   const progVideoIdx = it.progressVideoId ? videos.findIndex((v) => v.id === it.progressVideoId) : -1;
   const aggregateBefore = progVideoIdx > 0 ? videos.slice(0, progVideoIdx).reduce((s, v) => s + (v.duration ?? 0), 0) : 0;
   const aggregateProgress = aggregateBefore + (it.progress || 0);
@@ -312,7 +313,18 @@ export default function InstructionalDetail() {
               </span>
             )}
           </div>
-          <h1 className="font-display font-bold text-xl leading-tight mb-2">{it.title}</h1>
+          <h1 className="font-display font-bold text-xl leading-tight mb-1">{it.title}</h1>
+          {currentVideo && videos.length > 1 && (
+            <p className="text-base leading-snug mb-2 flex items-baseline gap-1.5 flex-wrap" data-testid="text-current-part">
+              {currentSection && (
+                <>
+                  <span className="text-muted-foreground">{currentSection}</span>
+                  <span className="text-muted-foreground/50" aria-hidden>›</span>
+                </>
+              )}
+              <span className="font-medium">{partTitle(currentVideo.fileName)}</span>
+            </p>
+          )}
           <div className="flex items-center gap-3 text-sm text-muted-foreground flex-wrap">
             {it.instructor && (
               <Link href={`/instructors/${it.instructor.id}`} className="inline-flex items-center gap-1.5 hover:text-foreground">
@@ -442,6 +454,12 @@ function partSection(filePath: string | undefined, folderPath: string | null | u
   if (!filePath.startsWith(prefix)) return null;
   const dirs = filePath.slice(prefix.length).split("/").slice(0, -1);
   return dirs.length ? dirs.join(" / ") : null;
+}
+
+/** A part's display title: file name without extension or a leading "01. " / "1 - " number. */
+function partTitle(fileName: string): string {
+  const base = fileName.replace(/\.[^./]+$/, "");
+  return base.replace(/^\s*\d+\s*[.\-_)]\s*/, "").trim() || base;
 }
 
 function MetaRow({ icon: Icon, label, value, mono }: { icon: any; label: string; value: string; mono?: boolean }) {
