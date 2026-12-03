@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { Fragment, useState, useEffect, useRef, useMemo } from "react";
 import { useParams, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, apiUrl } from "@/lib/queryClient";
@@ -376,8 +376,16 @@ export default function InstructionalDetail() {
               <div className="rounded-md border border-card-border overflow-hidden">
                 {videos.map((v, i) => {
                   const active = v.id === currentVideo?.id;
+                  const section = partSection(v.filePath, it.folderPath);
+                  const showSection = section !== null && section !== partSection(videos[i - 1]?.filePath, it.folderPath);
                   return (
-                    <button key={v.id} onClick={() => switchPart(v.id)} data-testid={`button-part-${v.id}`}
+                    <Fragment key={v.id}>
+                    {showSection && (
+                      <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground font-mono bg-muted/40 border-b border-card-border">
+                        {section}
+                      </div>
+                    )}
+                    <button onClick={() => switchPart(v.id)} data-testid={`button-part-${v.id}`}
                       className={`w-full flex items-center gap-3 px-3 py-2 text-left text-sm border-b border-card-border last:border-0 transition-colors ${
                         active ? "bg-primary/10 text-foreground" : "hover:bg-muted/60"
                       }`}
@@ -388,6 +396,7 @@ export default function InstructionalDetail() {
                       {!v.available && <span className="text-[10px] text-amber-500">missing</span>}
                       {v.duration ? <span className="text-[10px] text-muted-foreground font-mono">{formatDuration(v.duration)}</span> : null}
                     </button>
+                    </Fragment>
                   );
                 })}
               </div>
@@ -420,6 +429,19 @@ export default function InstructionalDetail() {
       <EditDialog open={editOpen} onOpenChange={setEditOpen} instructional={it} />
     </div>
   );
+}
+
+/**
+ * The section subfolder a part lives in, relative to the instructional's folder
+ * (e.g. "Techniques" for "Ryan Hall/Attacking The Back/Techniques/01.mp4").
+ * Null when the file sits directly in the instructional folder.
+ */
+function partSection(filePath: string | undefined, folderPath: string | null | undefined): string | null {
+  if (!filePath || !folderPath || /^https?:\/\//i.test(filePath)) return null;
+  const prefix = folderPath.replace(/\/+$/, "") + "/";
+  if (!filePath.startsWith(prefix)) return null;
+  const dirs = filePath.slice(prefix.length).split("/").slice(0, -1);
+  return dirs.length ? dirs.join(" / ") : null;
 }
 
 function MetaRow({ icon: Icon, label, value, mono }: { icon: any; label: string; value: string; mono?: boolean }) {

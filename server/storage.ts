@@ -585,6 +585,28 @@ function deriveFolderFromPath(rel: string): {
   };
 }
 
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/**
+ * Order video files inside one instructional by their path, segment by segment,
+ * so section subfolders stay together ("Intro/01", "Intro/02", "Techniques/01")
+ * instead of interleaving by file name. At each level, loose files come before
+ * subfolders, and names compare naturally ("2" < "10").
+ */
+export function compareVideoPaths(a: string, b: string): number {
+  const pa = a.replace(/\\/g, "/").split("/").filter(Boolean);
+  const pb = b.replace(/\\/g, "/").split("/").filter(Boolean);
+  const n = Math.min(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    const aIsFile = i === pa.length - 1;
+    const bIsFile = i === pb.length - 1;
+    if (aIsFile !== bIsFile) return aIsFile ? -1 : 1;
+    const c = naturalCollator.compare(pa[i], pb[i]);
+    if (c !== 0) return c;
+  }
+  return pa.length - pb.length;
+}
+
 function getOrCreateInstructor(name: string): Instructor {
   const existing = db.select().from(instructors).where(eq(instructors.name, name)).get();
   if (existing) return existing;
@@ -999,7 +1021,7 @@ export const storage = {
     const ts = now();
 
     for (const [folderPath, group] of groups) {
-      group.files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      group.files.sort((a, b) => compareVideoPaths(a.rel, b.rel));
 
       let instructionalId = folderToId.get(folderPath);
       const isNew = !instructionalId;
