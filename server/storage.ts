@@ -31,6 +31,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+// Defined up here because module-level startup code (resortAllParts) uses it.
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 const DB_PATH = process.env.DB_PATH || "./data/data.db";
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
@@ -391,6 +393,7 @@ function migrate() {
 initDb();
 migrate();
 normalizeLibrary();
+resortAllParts();
 
 // Startup diagnostics
 (() => {
@@ -445,6 +448,38 @@ function normalizeLibrary() {
     .groupBy(instructionalVideos.instructionalId)
     .all();
   for (const r of withParts) syncInstructionalRollup(r.id);
+}
+
+/**
+ * Re-apply the scanner's part order (compareVideoPaths) to every instructional.
+ * Runs at startup so that a container update fixes the order of libraries
+ * scanned by older versions without needing a manual rescan. Only local-file
+ * parts are reordered; remote URLs keep their position after them.
+ */
+function resortAllParts() {
+  const parts = db.select().from(instructionalVideos).all();
+  const byInstr = new Map<number, typeof parts>();
+  for (const p of parts) {
+    const list = byInstr.get(p.instructionalId) ?? [];
+    list.push(p);
+    byInstr.set(p.instructionalId, list);
+  }
+  const isRemote = (fp: string) => /^https?:\/\//i.test(fp);
+  let changed = 0;
+  const ts = now();
+  sqlite.transaction(() => {
+    for (const list of byInstr.values()) {
+      const local = list.filter((p) => !isRemote(p.filePath)).sort((a, b) => compareVideoPaths(a.filePath, b.filePath));
+      const remote = list.filter((p) => isRemote(p.filePath)).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
+      [...local, ...remote].forEach((p, i) => {
+        if (p.sortOrder !== i) {
+          db.update(instructionalVideos).set({ sortOrder: i, updatedAt: ts }).where(eq(instructionalVideos.id, p.id)).run();
+          changed++;
+        }
+      });
+    }
+  })();
+  if (changed) console.log(`[storage] Re-ordered ${changed} video part(s) by folder/section`);
 }
 
 // Bulk-attach tags to a set of instructional rows
@@ -584,8 +619,6 @@ function deriveFolderFromPath(rel: string): {
     title: titleFromFile,
   };
 }
-
-const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 /**
  * Order video files inside one instructional by their path, segment by segment,
